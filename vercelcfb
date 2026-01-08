@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ListShare - Share Your Lists</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-gray-50">
+
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState } = React;
+const { 
+  Heart, MessageCircle, UserPlus, UserMinus, Plus, X, Send, 
+  List, User, Home, Search, Edit2, Trash2, ChevronUp, ChevronDown 
+} = lucide;
+
+const createInitialData = () => ({
+  users: [
+    { id: 1, username: 'alex_lists', email: 'alex@example.com', password: 'demo123', following: [2], followers: [2, 3] },
+    { id: 2, username: 'movie_buff', email: 'movies@example.com', password: 'demo123', following: [1, 3], followers: [1] },
+    { id: 3, username: 'foodie_central', email: 'food@example.com', password: 'demo123', following: [1], followers: [2] }
+  ],
+  lists: [
+    {
+      id: 1,
+      userId: 2,
+      title: 'Top 10 Sci-Fi Movies',
+      description: 'My personal favorites that redefined the genre',
+      items: [
+        { text: 'Blade Runner 2049', description: 'Stunning visuals and deep themes' },
+        { text: 'Inception', description: 'Mind-bending dreams within dreams' },
+        { text: 'The Matrix', description: 'Revolutionary action and philosophy' },
+        { text: 'Interstellar', description: 'Epic space journey with real science' },
+        { text: 'Ex Machina', description: 'Intimate AI thriller' }
+      ],
+      likes: [1, 3],
+      comments: [
+        { id: 1, userId: 1, text: 'Great list! Would add Arrival though', timestamp: Date.now() - 3600000 }
+      ],
+      timestamp: Date.now() - 86400000
+    },
+    {
+      id: 2,
+      userId: 3,
+      title: 'Must-Try Restaurants in NYC',
+      description: 'The spots that make NYC a food paradise',
+      items: [
+        { text: 'Katz\'s Delicatessen', description: 'Iconic pastrami sandwiches since 1888' },
+        { text: 'Joe\'s Pizza', description: 'Classic NY slice perfection' },
+        { text: 'Shake Shack', description: 'Started in Madison Square Park' },
+        { text: 'Levain Bakery', description: 'Famous thick chocolate chip cookies' }
+      ],
+      likes: [1],
+      comments: [],
+      timestamp: Date.now() - 172800000
+    }
+  ],
+  nextUserId: 4,
+  nextListId: 3,
+  nextCommentId: 2
+});
+
+function ListShareApp() {
+  const [data, setData] = useState(createInitialData());
+  const [currentUser, setCurrentUser] = useState(null);
+  const [view, setView] = useState('login');
+  const [selectedProfile, setSelectedProfile] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingList, setEditingList] = useState(null);
+  const [loginForm, setLoginForm] = useState({ email: '', password: '' });
+  const [signupForm, setSignupForm] = useState({ username: '', email: '', password: '' });
+  const [newList, setNewList] = useState({
+    title: '',
+    description: '',
+    items: [{ text: '', description: '' }]
+  });
+  const [commentText, setCommentText] = useState({});
+
+  // ────────────────────────────────────────────────
+  // Auth functions
+  // ────────────────────────────────────────────────
+  const login = () => {
+    const user = data.users.find(u => u.email === loginForm.email && u.password === loginForm.password);
+    if (user) {
+      setCurrentUser(user);
+      setView('home');
+    } else {
+      alert('Invalid credentials');
+    }
+  };
+
+  const signup = () => {
+    if (!signupForm.username || !signupForm.email || !signupForm.password) {
+      alert('All fields required');
+      return;
+    }
+    if (data.users.find(u => u.email === signupForm.email)) {
+      alert('Email already exists');
+      return;
+    }
+    const newUser = {
+      id: data.nextUserId,
+      ...signupForm,
+      following: [],
+      followers: []
+    };
+    setData(prev => ({
+      ...prev,
+      users: [...prev.users, newUser],
+      nextUserId: prev.nextUserId + 1
+    }));
+    setCurrentUser(newUser);
+    setView('home');
+  };
+
+  const logout = () => {
+    setCurrentUser(null);
+    setView('login');
+    setLoginForm({ email: '', password: '' });
+  };
+
+  // ────────────────────────────────────────────────
+  // Social & List interactions
+  // ────────────────────────────────────────────────
+  const toggleFollow = (userId) => {
+    setData(prev => {
+      const users = prev.users.map(u => {
+        if (u.id === currentUser.id) {
+          const following = u.following.includes(userId)
+            ? u.following.filter(id => id !== userId)
+            : [...u.following, userId];
+          return { ...u, following };
+        }
+        if (u.id === userId) {
+          const followers = u.followers.includes(currentUser.id)
+            ? u.followers.filter(id => id !== currentUser.id)
+            : [...u.followers, currentUser.id];
+          return { ...u, followers };
+        }
+        return u;
+      });
+      const updatedUser = users.find(u => u.id === currentUser.id);
+      setCurrentUser(updatedUser);
+      return { ...prev, users };
+    });
+  };
+
+  const toggleLike = (listId) => {
+    setData(prev => ({
+      ...prev,
+      lists: prev.lists.map(list => {
+        if (list.id === listId) {
+          const likes = list.likes.includes(currentUser.id)
+            ? list.likes.filter(id => id !== currentUser.id)
+            : [...list.likes, currentUser.id];
+          return { ...list, likes };
+        }
+        return list;
+      })
+    }));
+  };
+
+  const addComment = (listId) => {
+    const text = commentText[listId];
+    if (!text || !text.trim()) return;
+
+    setData(prev => ({
+      ...prev,
+      lists: prev.lists.map(list => {
+        if (list.id === listId) {
+          return {
+            ...list,
+            comments: [...list.comments, {
+              id: prev.nextCommentId,
+              userId: currentUser.id,
+              text: text.trim(),
+              timestamp: Date.now()
+            }]
+          };
+        }
+        return list;
+      }),
+      nextCommentId: prev.nextCommentId + 1
+    }));
+    setCommentText(prev => ({ ...prev, [listId]: '' }));
+  };
+
+  const createList = () => {
+    if (!newList.title.trim() || newList.items.filter(i => i.text.trim()).length === 0) {
+      alert('Please add a title and at least one item');
+      return;
+    }
+
+    const list = {
+      id: data.nextListId,
+      userId: currentUser.id,
+      title: newList.title.trim(),
+      description: newList.description.trim(),
+      items: newList.items.filter(i => i.text.trim()),
+      likes: [],
+      comments: [],
+      timestamp: Date.now()
+    };
+
+    setData(prev => ({
+      ...prev,
+      lists: [list, ...prev.lists],
+      nextListId: prev.nextListId + 1
+    }));
+    setNewList({ title: '', description: '', items: [{ text: '', description: '' }] });
+    setView('home');
+  };
+
+  const startEditList = (list) => {
+    setEditingList(list.id);
+    setNewList({
+      title: list.title,
+      description: list.description,
+      items: [...list.items]
+    });
+    setView('create');
+  };
+
+  const updateList = () => {
+    if (!newList.title.trim() || newList.items.filter(i => i.text.trim()).length === 0) {
+      alert('Please add a title and at least one item');
+      return;
+    }
+    setData(prev => ({
+      ...prev,
+      lists: prev.lists.map(list => {
+        if (list.id === editingList) {
+          return {
+            ...list,
+            title: newList.title.trim(),
+            description: newList.description.trim(),
+            items: newList.items.filter(i => i.text.trim())
+          };
+        }
+        return list;
+      })
+    }));
+
+    setNewList({ title: '', description: '', items: [{ text: '', description: '' }] });
+    setEditingList(null);
+    setView('home');
+  };
+
+  const deleteList = (listId) => {
+    if (window.confirm('Are you sure you want to delete this list?')) {
+      setData(prev => ({
+        ...prev,
+        lists: prev.lists.filter(list => list.id !== listId)
+      }));
+    }
+  };
+
+  const moveItem = (index, direction) => {
+    const newIndex = direction === 'up' ? index - 1 : index + 1;
+    if (newIndex < 0 || newIndex >= newList.items.length) return;
+
+    const items = [...newList.items];
+    [items[index], items[newIndex]] = [items[newIndex], items[index]];
+    setNewList({ ...newList, items });
+  };
+
+  // Helpers
+  const getUser = (userId) => data.users.find(u => u.id === userId);
+  const isFollowing = (userId) => currentUser?.following.includes(userId);
+  const getFeedLists = () => {
+    if (!currentUser) return [];
+    const followingIds = currentUser.following;
+    return data.lists
+      .filter(list => followingIds.includes(list.userId) || list.userId === currentUser.id)
+      .sort((a, b) => b.timestamp - a.timestamp);
+  };
+
+  // ────────────────────────────────────────────────
+  // RENDERING
+  // ────────────────────────────────────────────────
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl shadow-xl p-8 w-full max-w-md">
+          <div className="flex items-center justify-center mb-6">
+            <List className="w-8 h-8 text-purple-600 mr-2" />
+            <h1 className="text-3xl font-bold text-gray-800">ListShare</h1>
+          </div>
+
+          {view === 'login' ? (
+            <div>
+              <h2 className="text-xl font-semibold mb-4">Login</h2>
+              <input
+                type="email"
+                placeholder="Email"
+                value={loginForm.email}
+                onChange={e => setLoginForm({...loginForm, email: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-3 focus:outline-none focus:ring-2 focus:ring-purple-400"
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                value={loginForm.password}
+                onChange={e => setLoginForm({...loginForm, password: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-purple-400"
+              />
+              <button 
+                onClick={login}
+                className="w-full bg-purple-600 text-white p-3 rounded-lg font-semibold hover:bg-purple-700 transition"
+              >
+                Login
+              </button>
+              <p className="text-center mt-4 text-gray-600">
+                Don't have an account?{' '}
+                <button onClick={() => setView('signup')} className="text-purple-600 font-semibold hover:underline">
+                  Sign up
+                </button>
+              </p>
+              <p className="text-xs text-gray-500 mt-4 text-center">Demo: alex@example.com / demo123</p>
+            </div>
+          ) : (
+            <div>
+              <h2 className="text-xl font-semibold mb-4">Sign Up</h2>
+              <input
+                type="text"
+                placeholder="Username"
+                value={signupForm.username}
+                onChange={e => setSignupForm({...signupForm, username: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-3 focus:outline-none focus:ring-2 focus:ring-purple-400"
+              />
+              <input
+                type="email"
+                placeholder="Email"
+                value={signupForm.email}
+                onChange={e => setSignupForm({...signupForm, email: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-3 focus:outline-none focus:ring-2 focus:ring-purple-400"
+              />
+              <input
+                type="password"
+                placeholder="Password"
+                value={signupForm.password}
+                onChange={e => setSignupForm({...signupForm, password: e.target.value})}
+                className="w-full p-3 border rounded-lg mb-4 focus:outline-none focus:ring-2 focus:ring-purple-400"
+              />
+              <button 
+                onClick={signup}
+                className="w-full bg-purple-600 text-white p-3 rounded-lg font-semibold hover:bg-purple-700 transition"
+              >
+                Sign Up
+              </button>
+              <p className="text-center mt-4 text-gray-600">
+                Already have an account?{' '}
+                <button onClick={() => setView('login')} className="text-purple-600 font-semibold hover:underline">
+                  Login
+                </button>
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const renderListCard = (list) => {
+    const author = getUser(list.userId);
+    const isLiked = list.likes.includes(currentUser.id);
+    const isOwner = list.userId === currentUser.id;
+
+    return (
+      <div key={list.id} className="bg-white rounded-xl shadow-md p-6 mb-6">
+        {/* Header */}
+        <div className="flex items-center mb-4">
+          <div
+            className="w-10 h-10 bg-gradient-to-br from-purple-400 to-blue-400 rounded-full flex items-center justify-center text-white font-semibold cursor-pointer hover:opacity-90 transition"
+            onClick={() => { setSelectedProfile(author); setView('profile'); }}
+          >
+            {author.username[0].toUpperCase()}
+          </div>
+          <div className="ml-3 flex-1">
+            <p
+              className="font-semibold text-gray-800 cursor-pointer hover:text-purple-600"
+              onClick={() => { setSelectedProfile(author); setView('profile'); }}
+            >
+              {author.username}
+            </p>
+            <p className="text-xs text-gray-500">
+              {new Date(list.timestamp).toLocaleDateString()}
+            </p>
+          </div>
+
+          {isOwner && (
+            <div className="flex gap-1">
+              <button
+                onClick={() => startEditList(list)}
+                className="p-2 text-blue-600 hover:bg-blue-50 rounded"
+                title="Edit"
+              >
+                <Edit2 size={16} />
+              </button>
+              <button
+                onClick={() => deleteList(list.id)}
+                className="p-2 text-red-600 hover:bg-red-50 rounded"
+                title="Delete"
+              >
+                <Trash2 size={16} />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <h3 className="text-xl font-bold text-gray-800 mb-2">{list.title}</h3>
+        {list.description && <p className="text-gray-600 mb-5">{list.description}</p>}
+
+        <ol className="mb-6 space-y-4 list-none">
+          {list.items.map((item, idx) => (
+            <li key={idx} className="flex items-start">
+              <span className="font-bold text-purple-600 mr-3 mt-1 text-lg">{idx + 1}.</span>
+              <div className="flex-1">
+                <p className="text-gray-800 font-medium">{item.text}</p>
+                {item.description && (
+                  <p className="text-sm text-gray-500 mt-1">{item.description}</p>
+                )}
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        {/* Actions */}
+        <div className="flex items-center gap-6 pt-4 border-t">
+          <button
+            onClick={() => toggleLike(list.id)}
+            className={`flex items-center gap-2 ${isLiked ? 'text-red-500' : 'text-gray-500'} hover:text-red-500 transition`}
+          >
+            <Heart size={20} className={isLiked ? 'fill-current' : ''} />
+            <span className="font-medium">{list.likes.length}</span>
+          </button>
+
+          <div className="flex items-center gap-2 text-gray-500">
+            <MessageCircle size={20} />
+            <span className="font-medium">{list.comments.length}</span>
+          </div>
+        </div>
+
+        {/* Comments */}
+        {list.comments.length > 0 && (
+          <div className="mt-5 space-y-4">
+            {list.comments.map(c => {
+              const commenter = getUser(c.userId);
+              return (
+                <div key={c.id} className="flex gap-3">
+                  <div className="w-8 h-8 bg-gradient-to-br from-blue-400 to-purple-400 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0">
+                    {commenter.username[0].toUpperCase()}
+                  </div>
+                  <div className="flex-1 bg-gray-50 rounded-lg p-3">
+                    <p className="font-semibold text-sm text-gray-800">{commenter.username}</p>
+                    <p className="text-gray-700 text-sm mt-0.5">{c.text}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Add comment */}
+        <div className="flex gap-2 mt-5">
+          <input
+            type="text"
+            placeholder="Add a comment..."
+            value={commentText[list.id] || ''}
+            onChange={e => setCommentText({...commentText, [list.id]: e.target.value})}
+            onKeyPress={e => e.key === 'Enter' && addComment(list.id)}
+            className="flex-1 p-2.5 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400"
+          />
+          <button
+            onClick={() => addComment(list.id)}
+            className="bg-purple-600 text-white px-4 rounded-lg hover:bg-purple-700 transition"
+          >
+            <Send size={18} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Navigation */}
+      <nav className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <List className="w-6 h-6 text-purple-600" />
+            <h1 className="text-xl font-bold text-gray-800">ListShare</h1>
+          </div>
+
+          <div className="flex gap-1 sm:gap-2">
+            <button
+              onClick={() => { setView('home'); setSelectedProfile(null); setEditingList(null); }}
+              className={`p-2 rounded-lg ${view === 'home' ? 'bg-purple-100 text-purple-600' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
+              <Home size={20} />
+            </button>
+            <button
+              onClick={() => setView('search')}
+              className={`p-2 rounded-lg ${view === 'search' ? 'bg-purple-100 text-purple-600' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
+              <Search size={20} />
+            </button>
+            <button
+              onClick={() => {
+                setView('create');
+                setEditingList(null);
+                setNewList({ title: '', description: '', items: [{ text: '', description: '' }] });
+              }}
+              className={`p-2 rounded-lg ${view === 'create' && !editingList ? 'bg-purple-100 text-purple-600' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
+              <Plus size={20} />
+            </button>
+            <button
+              onClick={() => { setView('profile'); setSelectedProfile(null); }}
+              className={`p-2 rounded-lg ${view === 'profile' && !selectedProfile ? 'bg-purple-100 text-purple-600' : 'text-gray-600 hover:bg-gray-100'}`}
+            >
+              <User size={20} />
+            </button>
+          </div>
+
+          <button
+            onClick={logout}
+            className="text-sm text-gray-600 hover:text-gray-800 font-medium"
+          >
+            Logout
+          </button>
+        </div>
+      </nav>
+
+      <main className="max-w-4xl mx-auto px-4 py-6 pb-12">
+        {view === 'home' && (
+          <>
+            <h2 className="text-2xl font-bold text-gray-800 mb-6">Your Feed</h2>
+            {getFeedLists().length === 0 ? (
+              <div className="text-center py-16 bg-white rounded-xl shadow-sm">
+                <List className="w-20 h-20 text-gray-300 mx-auto mb-4" />
+                <p className="text-gray-500 mb-2">No lists in your feed yet</p>
+                <p className="text-sm text-gray-400">Follow some users to see their lists!</p>
+              </div>
+            ) : (
+              getFeedLists().map(renderListCard)
+            )}
+          </>
+        )}
+
+        {view === 'profile' && (() => {
+          const user = selectedProfile || currentUser;
+          const userLists = data.lists.filter(l => l.userId === user.id)
+            .sort((a,b) => b.timestamp - a.timestamp);
+          const isOwnProfile = user.id === currentUser.id;
+
+          return (
+            <>
+              <div className="bg-white rounded-xl shadow-md p-6 mb-8">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6">
+                  <div className="flex items-center">
+                    <div className="w-20 h-20 bg-gradient-to-br from-purple-400 to-blue-400 rounded-full flex items-center justify-center text-white text-4xl font-bold">
+                      {user.username[0].toUpperCase()}
+                    </div>
+                    <div className="ml-5">
+                      <h2 className="text-2xl font-bold text-gray-800">{user.username}</h2>
+                      <p className="text-gray-500 text-sm">{user.email}</p>
+                    </div>
+                  </div>
+
+                  {!isOwnProfile && (
+                    <button
+                      onClick={() => toggleFollow(user.id)}
+                      className={`px-6 py-2 rounded-full font-medium transition ${
+                        isFollowing(user.id)
+                          ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                          : 'bg-purple-600 text-white hover:bg-purple-700'
+                      }`}
+                    >
+                      {isFollowing(user.id) ? 'Unfollow' : 'Follow'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex gap-10 mt-8 justify-center sm:justify-start">
+                  <div className="text-center">
+                    <p className="text-2xl font-bold">{userLists.length}</p>
+                    <p className="text-sm text-gray-500">Lists</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-2xl font-bold">{user.followers.length}</p>
+                    <p className="text-sm text-gray-500">Followers</p>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-2xl font-bold">{user.following.length}</p>
+                    <p className="text-sm text-gray-500">Following</p>
+                  </div>
+                </div>
+              </div>
+
+              <h3 className="text-xl font-bold text-gray-800 mb-5">
+                {isOwnProfile ? 'Your Lists' : `${user.username}'s Lists`}
+              </h3>
+
+              {userLists.length === 0 ? (
+                <div className="text-center py-16 bg-white rounded-xl shadow-sm">
+                  <List className="w-20 h-20 text-gray-300 mx-auto mb-4" />
+                  <p className="text-gray-500">No lists yet</p>
+                </div>
+              ) : (
+                userLists.map(renderListCard)
+              )}
+            </>
+          );
+        })()}
+
+        {view === 'create' && (
+          <div className="bg-white rounded-xl shadow-md p-6">
+            <h2 className="text-2xl font-bold text-gray-800 mb-6">
+              {editingList ? 'Edit List' : 'Create New List'}
+            </h2>
+
+            <input
+              type="text"
+              placeholder="List Title"
+              value={newList.title}
+              onChange={e => setNewList({...newList, title: e.target.value})}
+              className="w-full p-3 border rounded-lg mb-4 text-lg font-semibold focus:outline-none focus:ring-2 focus:ring-purple-400"
+            />
+
+            <textarea
+              placeholder="Description (optional)"
+              value={newList.description}
+              onChange={e => setNewList({...newList, description: e.target.value})}
+              className="w-full p-3 border rounded-lg mb-6 resize-none focus:outline-none focus:ring-2 focus:ring-purple-400"
+              rows={3}
+            />
+
+            <div className="space-y-5 mb-6">
+              {newList.items.map((item, idx) => (
+                <div key={idx} className="border rounded-lg p-4 bg-gray-50">
+                  <div className="flex gap-3 items-start">
+                    <div className="flex flex-col gap-1 pt-1">
+                      <button
+                        onClick={() => moveItem(idx, 'up')}
+                        disabled={idx === 0}
+                        className={`p-1 ${idx === 0 ? 'opacity-30' : 'hover:bg-gray-200 rounded'}`}
+                      >
+                        <ChevronUp size={18} />
+                      </button>
+                      <button
+                        onClick={() => moveItem(idx, 'down')}
+                        disabled={idx === newList.items.length - 1}
+                        className={`p-1 ${idx === newList.items.length - 1 ? 'opacity-30' : 'hover:bg-gray-200 rounded'}`}
+                      >
+                        <ChevronDown size={18} />
+                      </button>
+                    </div>
+
+                    <div className="flex-1">
+                      <div className="flex gap-2 mb-3">
+                        <span className="font-bold text-purple-600 text-lg pt-1">{idx + 1}.</span>
+                        <input
+                          type="text"
+                          placeholder="What’s on the list?"
+                          value={item.text}
+                          onChange={e => {
+                            const items = [...newList.items];
+                            items[idx].text = e.target.value;
+                            setNewList({...newList, items});
+                          }}
+                          className="flex-1 p-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-400"
+                        />
+                        {newList.items.length > 1 && (
+                          <button
+                            onClick={() => setNewList({
+                              ...newList,
+                              items: newList.items.filter((_, i) => i !== idx)
+                            })}
+                            className="text-red-500 hover:text-red-700 p-2"
+                          >
+                            <X size={20} />
+                          </button>
+                        )}
+                      </div>
+
+                      <input
+                        type="text"
+                        placeholder="Add some details (optional)"
+                        value={item.description}
+                        onChange={e => {
+                          const items = [...newList.items];
+                          items[idx].description = e.target.value;
+                          setNewList({...newList, items});
+                        }}
+                        className="w-full p-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-400"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <button
+              onClick={() => setNewList({
+                ...newList,
+                items: [...newList.items, { text: '', description: '' }]
+              })}
+              className="flex items-center gap-2 text-purple-600 font-medium hover:text-purple-800 mb-8"
+            >
+              <Plus size={20} /> Add another item
+            </button>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                onClick={editingList ? updateList : createList}
+                className="flex-1 bg-purple-600 text-white py-3 rounded-lg font-semibold hover:bg-purple-700 transition"
+              >
+                {editingList ? 'Save Changes' : 'Publish List'}
+              </button>
+              <button
+                onClick={() => {
+                  setNewList({ title: '', description: '', items: [{ text: '', description: '' }] });
+                  setEditingList(null);
+                  setView('home');
+                }}
+                className="flex-1 sm:flex-none px-8 bg-gray-200 text-gray-700 py-3 rounded-lg font-semibold hover:bg-gray-300 transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {view === 'search' && (
+          <>
+            <h2 className="text-2xl font-bold text-gray-800 mb-6">Discover People</h2>
+
+            <input
+              type="text"
+              placeholder="Search usernames..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full p-3 border rounded-lg mb-6 focus:outline-none focus:ring-2 focus:ring-purple-400"
+            />
+
+            <div className="space-y-4">
+              {data.users
+                .filter(u => u.id !== currentUser.id && u.username.toLowerCase().includes(searchQuery.toLowerCase()))
+                .map(user => (
+                  <div key={user.id} className="bg-white rounded-xl shadow-sm p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                      <div className="w-14 h-14 bg-gradient-to-br from-purple-400 to-blue-400 rounded-full flex items-center justify-center text-white text-xl font-bold">
+                        {user.username[0].toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="font-semibold text-gray-800">{user.username}</p>
+                        <p className="text-sm text-gray-500">{user.followers.length} followers</p>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3">
+                      <button
+                        onClick={() => { setSelectedProfile(user); setView('profile'); }}
+                        className="px-5 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition"
+                      >
+                        View
+                      </button>
+                      <button
+                        onClick={() => toggleFollow(user.id)}
+                        className={`px-5 py-2 rounded-lg font-medium transition ${
+                          isFollowing(user.id)
+                            ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                            : 'bg-purple-600 text-white hover:bg-purple-700'
+                        }`}
+                      >
+                        {isFollowing(user.id) ? 'Unfollow' : 'Follow'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+              {data.users.filter(u => u.id !== currentUser.id && u.username.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 && searchQuery && (
+                <div className="text-center py-16 bg-white rounded-xl shadow-sm">
+                  <User className="w-20 h-20 text-gray-300 mx-auto mb-4" />
+                  <p className="text-gray-500">No users found</p>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+// ================================================
+// Mount the app
+// ================================================
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<ListShareApp />);
+</script>
+</body>
+</html>
